@@ -1421,7 +1421,7 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 	// runs them interactively. A run it can't take is refused, never made
 	// -p: a refused request never ran, and isn't the last run
 	tui, code := claudeTUI(req, binary)
-	if !tui && code != "off" && code != "no-shim" && code != thirdPartyCode && code != unpastedCode && code != cacheMarksCode {
+	if !tui && code != "off" && code != "native-events" && code != "no-shim" && code != thirdPartyCode && code != unpastedCode && code != cacheMarksCode {
 		cleanup()
 		return nil, nil, &tuiRefusal{claudeTUIErr(claudeNotTUIWhy(req, binary))}
 	}
@@ -1772,6 +1772,13 @@ func claudePrintWhy(req *Request, binary claudeCLI) string {
 	return why
 }
 
+// nativeEvents opts new streaming and tool runs into Claude Code's
+// stream-json output. A transcript can arrive only after a tool result,
+// too late to expose all calls of the same message together.
+func nativeEvents(req *Request) bool {
+	return os.Getenv("MAGPIE_CLAUDE_NATIVE_EVENTS") == "1" && (req.Stream || len(req.Tools) > 0)
+}
+
 // claudePrint is claudePrintWhy with a code the GUI names it by.
 func claudePrint(req *Request, binary claudeCLI) (code, why string) {
 	if code, why := claudeMachineWhy(binary); why != "" {
@@ -1781,6 +1788,7 @@ func claudePrint(req *Request, binary claudeCLI) (code, why string) {
 		is        bool
 		code, why string
 	}{
+		{nativeEvents(req), "native-events", "native stream requested for streaming or tools"},
 		{urlImages(req.Messages) > 0, "image", "an image known by its URL"},
 		{req.tuiRefused, thirdPartyCode, "Anthropic refused this agent's system prompt in the interactive mode as a third-party app's"},
 		{req.unpasted, unpastedCode, "Claude Code's interactive mode here didn't take this message, or an image pasted into it; the plan counts a -p run at about twice the interactive mode's, and it starts without the interactive run's cache"},
@@ -2116,7 +2124,7 @@ func claudeTUIOn() bool {
 // A -p run made for such a prompt goes on with its turns, as a -p run
 // from before the interactive mode was turned on doesn't.
 func wantTUI(req *Request) bool {
-	return claudeTUIOn() && !req.tuiRefused && !req.unpasted && !req.clientCache.keptAsPrint()
+	return claudeTUIOn() && !nativeEvents(req) && !req.tuiRefused && !req.unpasted && !req.clientCache.keptAsPrint()
 }
 
 // claudeNotTUIWhy is why a run isn't the interactive mode.
